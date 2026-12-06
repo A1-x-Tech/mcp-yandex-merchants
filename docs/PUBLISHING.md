@@ -41,21 +41,22 @@ grep -n '"version"' package.json server.json
 ```bash
 brew install mcp-publisher                            # или бинарь из релизов modelcontextprotocol/registry
 mcp-publisher logout                                  # login поверх живого токена его не перевыпустит
-mcp-publisher login github --token "$(gh auth token)" # НЕ голый `login github` — см. ниже
+mcp-publisher login github                            # токен из MCP_GITHUB_TOKEN — см. ниже
 mcp-publisher publish                                 # из корня репозитория (где лежит server.json)
 ```
 
-> ⚠️ **Вход именно по токену, а не через device-flow.** `mcp-publisher login github` без
-> `--token` авторизует OAuth-приложение реестра, а организация с политикой «Only approved
-> applications can access data» такому приложению не видна — реестр получает пустой список
-> организаций и отвечает `403 Forbidden: You have permission to publish:
-> io.github.<личный-логин>/*`. Токен `gh` уже имеет scope `read:org` и организацию видит.
+> ⚠️ **Вход по classic PAT из `MCP_GITHUB_TOKEN`.** `mcp-publisher login github` берёт токен из
+> этой переменной. Нужен classic personal access token (`ghp_…`) только со scope `read:org`,
+> выпущенный владельцем (Owner) организации `A1-x-Tech`: `io.github.A1-x-Tech/*` реестр выдаёт только
+> владельцам организации (скрытое членство подходит). В отличие от `--token`, переменная
+> окружения не оставляет токен в argv и истории shell.
 >
-> Опознаётся по самому тексту 403: в нём перечислены доступные namespace. Если там **только
-> личный** `io.github.<логин>/*` и ни одной организации — дело в способе входа. Публичность
-> членства (`gh api -X PUT /orgs/A1-x-Tech/public_members/<логин>`) необходима, но её одной
-> мало; проверить: `curl -s https://api.github.com/users/<логин>/orgs` должен показывать
-> `A1-x-Tech`.
+> - С 2026-12-06 реестр принимает только токены `ghp_…` и `github_pat_…`
+>   ([GHSA-gffq-g4jm-4rph](https://github.com/modelcontextprotocol/registry/security/advisories/GHSA-gffq-g4jm-4rph)):
+>   `gh auth token` (`gho_…`) теперь получает `401 … This type of token is not accepted`.
+> - Без переменной `login github` запускает device-flow, который не видит организаций
+>   ([registry#1468](https://github.com/modelcontextprotocol/registry/issues/1468)) и выдаёт только личный
+>   namespace: `publish` падает с `403 Forbidden: You have permission to publish: io.github.<логин>/*`.
 
 ### Что проверяет реестр
 
@@ -73,8 +74,8 @@ mcp-publisher publish                                 # из корня репо
 
 ## Грабли реестра, выученные 2026-08-09
 
-- Вход по токену **не требует** публичного членства в организации: `mcp-publisher login github --token "$(gh auth token)"` прошёл при скрытом членстве в askads. Заметка выше про публичность актуальна только для device-flow.
-- JWT реестра короткоживущий (протухает примерно за час): перед `publish` после паузы — `mcp-publisher logout && mcp-publisher login github --token "$(gh auth token)"`, иначе 401 «token is expired».
+- Вход по токену со scope `read:org` **не требует** публичного членства в организации: 2026-08-09 токен `gh` прошёл при скрытом членстве в askads, classic PAT с тем же scope видит скрытое членство так же. Нужна роль Owner (см. выше).
+- JWT реестра короткоживущий (протухает примерно за час): перед `publish` после паузы — `mcp-publisher logout && mcp-publisher login github` с заданным `MCP_GITHUB_TOKEN`, иначе 401 «token is expired».
 - Namespace **регистрозависим** и обязан побуквенно совпадать с именем организации на GitHub: `io.github.A1-x-Tech/...`, не `io.github.a1-x-tech/...` — иначе 403 с перечнем доступных namespace.
 - `mcpName` сверяется с уже **опубликованным** npm-тарболлом (посимвольно): опечатка в регистре лечится только патч-релизом npm, правки репозитория недостаточно.
 - Корневой `description` в `server.json` — не длиннее 100 символов, иначе 422 на валидации.
